@@ -1,0 +1,3001 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GTA V Interaktive Karte – Routen, Inventar & Legende</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html {
+      height: 100%; width: 100%; background: #0fa8d2;
+      font-family: system-ui, -apple-system, sans-serif; overflow: hidden;
+    }
+    #map { height: 100%; width: 100%; background: #0fa8d2; }
+    #map.drawing-mode { cursor: crosshair !important; }
+    .leaflet-top.leaflet-left { top: 56px; }
+
+    .gta-pin {
+      width: 32px; height: 32px; border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg); display: flex; align-items: center; justify-content: center;
+      border: 2px solid #ffffff; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+    }
+    .gta-pin svg { width: 16px; height: 16px; transform: rotate(45deg); fill: #ffffff; }
+
+    .pin-garage    { background: #2563eb; }
+    .pin-shop      { background: #16a34a; }
+    .pin-hq        { background: #dc2626; }
+    .pin-processor { background: #7c3aed; }
+    .pin-raw       { background: #d97706; }
+    .pin-business  { background: #0d9488; }
+    .pin-orga      { background: #be185d; }
+    .pin-custom    { background: #eab308; }
+
+    .side-menu {
+      position: fixed; top: 12px; left: 12px; z-index: 1001;
+      display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 84px);
+    }
+    .menu-toggle {
+      width: fit-content; display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(17, 24, 39, 0.94); color: #f9fafb; font-size: 13px; font-weight: 600;
+      cursor: pointer; backdrop-filter: blur(6px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+    .menu-panel {
+      width: 286px; overflow-y: auto; background: rgba(17, 24, 39, 0.95); color: #f9fafb;
+      border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 10px; padding: 12px;
+      backdrop-filter: blur(6px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .side-menu.collapsed .menu-panel { display: none; }
+
+    .menu-search {
+      width: 100%; padding: 7px 10px; border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(31, 41, 55, 0.95);
+      color: #f9fafb; font-size: 12.5px; outline: none;
+    }
+    .search-results { display: none; flex-direction: column; gap: 4px; margin-top: 6px; max-height: 140px; overflow-y: auto; }
+    .search-results.open { display: flex; }
+    .search-result-btn {
+      display: flex; justify-content: space-between; align-items: center; width: 100%;
+      text-align: left; padding: 5px 8px; border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(31, 41, 55, 0.85);
+      color: #f9fafb; font-size: 12px; cursor: pointer;
+    }
+    .menu-section-title {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #9ca3af;
+      margin-bottom: 6px; font-weight: 700; display: flex; justify-content: space-between; align-items: center;
+    }
+    .menu-list { display: flex; flex-direction: column; gap: 4px; }
+    .menu-item {
+      display: flex; align-items: center; gap: 8px; font-size: 12.5px;
+      padding: 4px 6px; border-radius: 6px; cursor: pointer; user-select: none;
+    }
+    .menu-item:hover { background: rgba(255, 255, 255, 0.08); }
+    .legend-badge {
+      width: 22px; height: 22px; border-radius: 6px; display: inline-flex;
+      align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid rgba(255, 255, 255, 0.55);
+    }
+    .legend-badge svg { width: 13px; height: 13px; fill: #ffffff; }
+    .legend-line { width: 22px; height: 0; border-top-width: 4px; border-top-style: solid; flex-shrink: 0; border-radius: 2px; }
+    .legend-line.dashed { border-top-style: dashed; }
+    .menu-divider { height: 1px; background: rgba(255, 255, 255, 0.14); }
+    .hidden-list { display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto; }
+    .hidden-chip {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      padding: 5px 8px; border-radius: 6px; background: rgba(31, 41, 55, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.12); font-size: 12px;
+    }
+    .hidden-chip button {
+      padding: 2px 7px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(55, 65, 81, 0.95); color: #fff; font-size: 11px; cursor: pointer;
+    }
+    .btn-link-reset { background: none; border: none; color: #38bdf8; font-size: 11px; cursor: pointer; }
+
+    /* Popup ca. 50 % größer */
+    .leaflet-popup-content-wrapper {
+      background: rgba(17, 24, 39, 0.96); color: #f9fafb;
+      border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 10px;
+      min-width: 340px; max-width: 450px; padding: 4px 6px;
+    }
+    .leaflet-popup-content { margin: 12px 14px; font-size: 14px; line-height: 1.45; }
+    .leaflet-popup-tip { background: rgba(17, 24, 39, 0.96); }
+
+    .popup-desc { margin-top: 6px; font-size: 13px; color: #d1d5db; white-space: pre-line; }
+    .popup-img-wrap { margin-top: 10px; }
+    .popup-img {
+      display: block; width: 100%; max-width: 410px; max-height: 215px;
+      object-fit: cover; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.2); cursor: zoom-in;
+    }
+    .popup-gallery-nav {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-top: 7px; font-size: 12px; color: #cbd5e1;
+    }
+    .popup-gallery-nav button {
+      padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(31, 41, 55, 0.95); color: #fff; font-size: 13px; cursor: pointer;
+    }
+    .popup-gallery-nav button:hover { background: rgba(55, 65, 81, 0.95); }
+    .popup-img-error {
+      font-size: 12px; color: #fca5a5; background: rgba(127, 29, 29, 0.45);
+      padding: 7px 9px; border-radius: 6px; margin-top: 5px;
+    }
+    .popup-img-error a { color: #93c5fd; }
+    .popup-inv {
+      margin-top: 10px; padding: 9px 11px; border-radius: 8px;
+      background: rgba(31, 41, 55, 0.85); border: 1px solid rgba(255, 255, 255, 0.12); font-size: 13px;
+    }
+    .popup-inv ul { margin-top: 5px; padding-left: 18px; }
+    .popup-actions { display: flex; gap: 7px; margin-top: 11px; flex-wrap: wrap; }
+    .popup-actions button {
+      padding: 6px 11px; font-size: 12.5px; border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(31, 41, 55, 0.95); color: #fff; cursor: pointer;
+    }
+
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 2100;
+      background: rgba(0, 0, 0, 0.72); align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%; max-width: 420px; background: #111827; color: #f9fafb;
+      border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 12px; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+    }
+    .modal-card h3 { font-size: 15px; }
+    .modal-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #d1d5db; }
+    .modal-field input, .modal-field select, .modal-field textarea {
+      padding: 7px 9px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.22);
+      background: #1f2937; color: #fff; font-size: 12.5px; font-family: inherit;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    .modal-actions button {
+      padding: 7px 12px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.22);
+      background: #1f2937; color: #fff; font-size: 12.5px; cursor: pointer;
+    }
+    .modal-actions button.primary { background: #2563eb; border-color: #60a5fa; font-weight: 600; }
+
+    /* Lightbox mit Pfeil-Steuerung */
+    .lightbox {
+      display: none; position: fixed; inset: 0; z-index: 2200;
+      background: rgba(0, 0, 0, 0.92); align-items: center; justify-content: center;
+      padding: 24px; gap: 16px; flex-direction: column;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox-stage {
+      display: flex; align-items: center; justify-content: center; gap: 16px;
+      width: 100%; max-width: 96vw;
+    }
+    .lightbox img { max-width: 82vw; max-height: 82vh; border-radius: 10px; }
+    .lightbox-nav {
+      width: 48px; height: 48px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(17, 24, 39, 0.85);
+      color: #fff; font-size: 24px; cursor: pointer; flex-shrink: 0;
+    }
+    .lightbox-nav:hover { background: rgba(55, 65, 81, 0.95); }
+    .lightbox-caption { color: #e2e8f0; font-size: 13px; }
+
+    .editor-toolbar {
+      position: fixed; bottom: 16px; right: 16px; display: flex; flex-wrap: wrap; gap: 8px;
+      align-items: center; background: rgba(17, 24, 39, 0.92); color: #f9fafb; padding: 10px 12px;
+      border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.14); z-index: 1000;
+      backdrop-filter: blur(6px); max-width: calc(100vw - 32px);
+    }
+    .editor-toolbar button, .editor-toolbar select, .editor-toolbar label.btn-file {
+      font-size: 12px; padding: 6px 10px; border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(31, 41, 55, 0.95); color: #fff; cursor: pointer;
+    }
+    .editor-toolbar button.active { background: #ea580c; border-color: #fdba74; font-weight: 600; }
+    .editor-toolbar button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .editor-toolbar input[type="file"] { display: none; }
+    .toolbar-sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.18); }
+
+    .info-bar {
+      position: fixed; bottom: 16px; left: 16px; background: rgba(17, 24, 39, 0.9); color: #fff;
+      padding: 8px 14px; border-radius: 8px; font-size: 12px; z-index: 1000; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="map"></div>
+
+  <!-- Modal zum Erstellen eines Punktes -->
+  <div id="point-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <form id="point-form" class="modal-card">
+      <h3>Neuen Punkt anlegen</h3>
+      <label class="modal-field">
+        Symbol / Rubrik
+        <select id="modal-category"></select>
+      </label>
+      <label class="modal-field">
+        Name
+        <input id="modal-title" type="text" required placeholder="z. B. Aramid-Feld, Autohaus" />
+      </label>
+      <label class="modal-field">
+        Beschreibung (optional)
+        <textarea id="modal-desc" rows="2" placeholder="Hinweise, Zufahrt, Öffnungszeiten..."></textarea>
+      </label>
+      <label class="modal-field">
+        Bild-Links (optional, mehrere zeilenweise oder per Komma)
+        <textarea id="modal-images" rows="3" placeholder="https://.../bild1.png&#10;https://.../bild2.png"></textarea>
+      </label>
+      <label class="modal-field">
+        Inventar (optional, Komma-getrennt – leer = kein Inventar)
+        <input id="modal-inventory" type="text" placeholder="leer lassen für leeres Inventar" />
+      </label>
+      <div class="modal-actions">
+        <button type="button" id="modal-cancel">Abbrechen</button>
+        <button type="submit" class="primary">Speichern</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Lightbox -->
+  <div id="lightbox" class="lightbox" title="Hintergrund klicken zum Schließen">
+    <div class="lightbox-stage">
+      <button type="button" id="lightbox-prev" class="lightbox-nav" aria-label="Vorheriges Bild">‹</button>
+      <img id="lightbox-img" src="" alt="Vorschau" />
+      <button type="button" id="lightbox-next" class="lightbox-nav" aria-label="Nächstes Bild">›</button>
+    </div>
+    <div id="lightbox-caption" class="lightbox-caption"></div>
+  </div>
+
+  <!-- Linkes Menü -->
+  <aside id="side-menu" class="side-menu">
+    <button id="btn-toggle-menu" class="menu-toggle" type="button" aria-expanded="true">
+      <span id="menu-arrow">▾</span> Ebenen, Filter &amp; Legende
+    </button>
+    <div class="menu-panel">
+      <div>
+        <div class="menu-section-title">Suche</div>
+        <input id="search-input" class="menu-search" type="search" placeholder="Punkte, Routen, Inventar..." />
+        <div id="search-results" class="search-results"></div>
+      </div>
+      <div class="menu-divider"></div>
+      <div>
+        <div class="menu-section-title">Kartenstil</div>
+        <div class="menu-list" id="basemap-list">
+          <label class="menu-item"><input type="radio" name="basemap" value="atlas" checked /> Atlas</label>
+          <label class="menu-item"><input type="radio" name="basemap" value="satellite" /> Satellit</label>
+          <label class="menu-item"><input type="radio" name="basemap" value="grid" /> Raster / Grid</label>
+        </div>
+      </div>
+      <div class="menu-divider"></div>
+      <div>
+        <div class="menu-section-title">Routen-Legende &amp; Filter</div>
+        <div class="menu-list">
+          <label class="menu-item"><input type="checkbox" data-layer="route_vehicle" checked /><span class="legend-line" style="border-top-color:#f97316;"></span> PKW / LKW</label>
+          <label class="menu-item"><input type="checkbox" data-layer="route_heli" checked /><span class="legend-line dashed" style="border-top-color:#38bdf8;"></span> Heli</label>
+        </div>
+      </div>
+      <div class="menu-divider"></div>
+      <div>
+        <div class="menu-section-title">Symbole-Legende &amp; Filter</div>
+        <div id="legend-points" class="menu-list"></div>
+      </div>
+      <div class="menu-divider"></div>
+      <div>
+        <div class="menu-section-title">
+          <span>Ausgeblendet (<span id="hidden-count">0</span>)</span>
+          <button id="btn-show-all-hidden" class="btn-link-reset" type="button">Alle einblenden</button>
+        </div>
+        <div id="hidden-list" class="hidden-list"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Leer gelassene Daten zum separaten Einfügen -->
+  <script id="initial-map-data" type="application/json">
+    {
+    "version": 1,
+    "exportedAt": "2026-12-31T13:00:06.250Z",
+    "points": [
+      {
+        "id": "pt-quartz",
+        "title": "Quartz",
+        "category": "raw",
+        "description": "Rohmaterial (Quartz).",
+        "imageUrl": "",
+        "coords": [
+          -113.04,
+          173.5
+        ],
+        "hidden": false,
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya4r1kz-f0v14",
+        "title": "Schrott Verarbeiter",
+        "category": "raw",
+        "description": "",
+        "imageUrl": "",
+        "hidden": false,
+        "coords": [
+          -204.86,
+          152.39
+        ],
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya4rfek-5ih6e",
+        "title": "Quartz Verarbeiter",
+        "category": "raw",
+        "description": "",
+        "imageUrl": "",
+        "hidden": false,
+        "coords": [
+          -205.11,
+          152.73
+        ],
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya4s0xi-fyfrv",
+        "title": "Kupfer, Silizium Verarbeiter",
+        "category": "raw",
+        "description": "",
+        "imageUrl": "",
+        "hidden": false,
+        "coords": [
+          -205.24,
+          153.58
+        ],
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya4wf89-ygjr3",
+        "title": "La Mesa",
+        "category": "raw",
+        "description": "",
+        "imageUrl": "",
+        "inventory": [
+          "1x Benson"
+        ],
+        "hidden": false,
+        "coords": [
+          -204.77,
+          136.19
+        ],
+        "images": []
+      },
+      {
+        "id": "pt-mya5aegf-guagl",
+        "title": "House",
+        "category": "hq",
+        "description": "",
+        "imageUrl": "",
+        "hidden": false,
+        "coords": [
+          -165.21,
+          77.81
+        ],
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6cgl4-e9640",
+        "title": "Aramid Verarbeiter 1",
+        "category": "raw",
+        "description": "",
+        "imageUrl": "",
+        "hidden": false,
+        "coords": [
+          -142.77,
+          173.54
+        ],
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6cqil-jd3ca",
+        "title": "Aramid Verarbeiter 2",
+        "category": "raw",
+        "description": "",
+        "imageUrl": "",
+        "hidden": false,
+        "coords": [
+          -191.01,
+          130.59
+        ],
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6iodj-m1qsf",
+        "title": "Südlicher East Highway",
+        "category": "business",
+        "description": "Pumpwerk",
+        "imageUrl": "",
+        "hidden": false,
+        "coords": [
+          -155.5,
+          149.2
+        ],
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6jtlt-a52ec",
+        "title": "East Highway You Tool",
+        "category": "business",
+        "description": "Baumarkt",
+        "imageUrl": "",
+        "hidden": false,
+        "coords": [
+          -101.22,
+          174.31
+        ],
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6la53-n93s9",
+        "title": "Südlicher West Highway",
+        "category": "business",
+        "description": "Unterhalb Chusmans",
+        "imageUrl": "https://i.imgur.com/5TtFkqz.jpeg",
+        "hidden": false,
+        "coords": [
+          -159.99,
+          54.29
+        ],
+        "images": [
+          "https://i.imgur.com/5TtFkqz.jpeg"
+        ],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6nckl-z0uzl",
+        "title": "Strawberry unter Intercity",
+        "category": "business",
+        "description": "Hinter dem alten Schwarzmarkt",
+        "imageUrl": "https://i.imgur.com/9DbvBVx.png",
+        "hidden": false,
+        "coords": [
+          -198.28,
+          116.56
+        ],
+        "images": [
+          "https://i.imgur.com/9DbvBVx.png"
+        ],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6owa4-3i1d3",
+        "title": "Paleto Süden",
+        "category": "business",
+        "description": "Paleto PD, deutsche Küche, neben dem Sex Shop, Ammu-Nation, Feuerwehr, Straßenrand",
+        "imageUrl": "https://i.imgur.com/ZG2A1pd.png",
+        "hidden": false,
+        "coords": [
+          -47.01,
+          110.72
+        ],
+        "images": [
+          "https://i.imgur.com/ZG2A1pd.png"
+        ],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6qt8a-2g91v",
+        "title": "Paleto Norden",
+        "category": "business",
+        "description": "Hinter der Paleto Garage, Paleto Baustelle, Paleto Tankstelle",
+        "imageUrl": "https://i.imgur.com/ZG2A1pd.png",
+        "hidden": false,
+        "coords": [
+          -36.1,
+          119.23
+        ],
+        "images": [
+          "https://i.imgur.com/ZG2A1pd.png"
+        ],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6s79k-jt3aw",
+        "title": "Paleto Mitte",
+        "category": "business",
+        "description": "Falcone Base, vor der Bank, hinter der deutschen Küche, steht meist in Gassen",
+        "imageUrl": "https://i.imgur.com/ZG2A1pd.png",
+        "hidden": false,
+        "coords": [
+          -41.71,
+          112.85
+        ],
+        "images": [
+          "https://i.imgur.com/ZG2A1pd.png"
+        ],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6w7qf-2eosb",
+        "title": "Paleto Parkplatz",
+        "category": "business",
+        "description": "bei Willies auf dem Parkplatz",
+        "imageUrl": "",
+        "hidden": false,
+        "coords": [
+          -38.2,
+          116.28
+        ],
+        "images": [],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6xebh-uy1j0",
+        "title": "Paleto Farm Nord",
+        "category": "business",
+        "description": "beim Kaffeefeld",
+        "imageUrl": "https://i.imgur.com/LuWx2qH.png",
+        "hidden": false,
+        "coords": [
+          -39.68,
+          126.32
+        ],
+        "images": [
+          "https://i.imgur.com/LuWx2qH.png"
+        ],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6ykzm-ycv4j",
+        "title": "Paleto Forest Kreuzung",
+        "category": "business",
+        "description": "",
+        "imageUrl": "https://i.imgur.com/71Dnuv7.png",
+        "hidden": false,
+        "coords": [
+          -58.72,
+          101.71
+        ],
+        "images": [
+          "https://i.imgur.com/71Dnuv7.png"
+        ],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya6zgsa-2b0yp",
+        "title": "Sägewerk",
+        "category": "business",
+        "description": "",
+        "imageUrl": "https://i.imgur.com/RBJfvYj.png",
+        "hidden": false,
+        "coords": [
+          -63.35,
+          105.18
+        ],
+        "images": [
+          "https://i.imgur.com/RBJfvYj.png"
+        ],
+        "inventory": []
+      },
+      {
+        "id": "pt-mya73qkn-bvuuh",
+        "title": "Westcost nähe Diner",
+        "category": "business",
+        "description": "Richtung Paleto, kurz vor dem Hookies an der Baustelle",
+        "imageUrl": "https://i.imgur.com/FLRNMFq.jpeg",
+        "hidden": false,
+        "coords": [
+          -90.23,
+          69.17
+        ],
+        "images": [
+          "https://i.imgur.com/FLRNMFq.jpeg"
+        ],
+        "inventory": []
+      },
+      {
+        "id": "pt-myaslapo-9crnt",
+        "title": "Naturschutzgebiet Ron Oil",
+        "category": "business",
+        "description": "auf dem Parkplatz oder an der Tankstelle",
+        "images": [],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -124.89,
+          64.88
+        ],
+        "imageUrl": ""
+      },
+      {
+        "id": "pt-myasnil4-hd4ii",
+        "title": "Pacific Bluffs Nähe Castenburg",
+        "category": "business",
+        "description": "Seitengasse, zwischen Peer und Golfplatz",
+        "images": [
+          "https://i.imgur.com/6kAGK3d.png",
+          "https://i.imgur.com/4wCFlz6.jpeg"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -179.34,
+          76.16
+        ],
+        "imageUrl": "https://i.imgur.com/6kAGK3d.png"
+      },
+      {
+        "id": "pt-myaswbjr-fsyun",
+        "title": "Pacific Bluffs in der Stadt gegen über Friedhof",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/t7rCj6c.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -180.82,
+          84.36
+        ],
+        "imageUrl": "https://i.imgur.com/t7rCj6c.png"
+      },
+      {
+        "id": "pt-myasybv1-doo0z",
+        "title": "Chumash",
+        "category": "business",
+        "description": "Sub Urban, hinter der Garage, neben 24/7",
+        "images": [
+          "https://i.imgur.com/i58DfH1.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -153.08,
+          50.92
+        ],
+        "imageUrl": "https://i.imgur.com/i58DfH1.png"
+      },
+      {
+        "id": "pt-myaszqwy-tam0u",
+        "title": "Burton Rockford Plaza",
+        "category": "business",
+        "description": "direkt im Tunnel Rockford Plaza",
+        "images": [],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -175.83,
+          113.76
+        ],
+        "imageUrl": ""
+      },
+      {
+        "id": "pt-myat5cta-spytv",
+        "title": "Südlich Rockford Plaza Garagenausfahrt - UNKOWN",
+        "category": "business",
+        "description": "",
+        "images": [],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -169.5,
+          198
+        ],
+        "imageUrl": ""
+      },
+      {
+        "id": "pt-myat8pbz-nafko",
+        "title": "Östlich Rockford Plaza",
+        "category": "business",
+        "description": "direkt nach dem Plaza, in einem Hinterhof",
+        "images": [
+          "https://i.imgur.com/g49E0Mc.jpeg",
+          "https://i.imgur.com/Cb4ykPH.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -177.16,
+          117.02
+        ],
+        "imageUrl": "https://i.imgur.com/g49E0Mc.jpeg"
+      },
+      {
+        "id": "pt-myatas0n-andjl",
+        "title": "Rockford Hinterhof",
+        "category": "business",
+        "description": "zwischen Juwelier und Filmstudios",
+        "images": [
+          "https://i.imgur.com/wDcM1eK.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -181.13,
+          102.27
+        ],
+        "imageUrl": "https://i.imgur.com/wDcM1eK.png"
+      },
+      {
+        "id": "pt-myatc1ze-j5kne",
+        "title": "Rockford Gasse Südlich KH",
+        "category": "business",
+        "description": "hinter dem ehemaligen Hochzeitsgeschäft",
+        "images": [
+          "https://i.imgur.com/iOt5Bvi.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -181.72,
+          105.92
+        ],
+        "imageUrl": "https://i.imgur.com/iOt5Bvi.png"
+      },
+      {
+        "id": "pt-myatgpj4-47hcm",
+        "title": "Rockfordplaza Garagenausfahrt - UNKNOWN",
+        "category": "business",
+        "description": "",
+        "images": [],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -175.38,
+          198
+        ],
+        "imageUrl": ""
+      },
+      {
+        "id": "pt-mybj62sy-e0cdp",
+        "title": "Rockford Baustelle",
+        "category": "business",
+        "description": "an den Baustellentoiletten",
+        "images": [
+          "https://i.imgur.com/SARBmMF.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -182.02,
+          118.38
+        ],
+        "imageUrl": "https://i.imgur.com/SARBmMF.png"
+      },
+      {
+        "id": "pt-mybj8toa-bk0lp",
+        "title": "Richards Majestic nördliches Filmstudio",
+        "category": "business",
+        "description": "steht etwas versteckt",
+        "images": [
+          "https://i.imgur.com/yUVZe3M.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -181.38,
+          90.85
+        ],
+        "imageUrl": "https://i.imgur.com/yUVZe3M.png"
+      },
+      {
+        "id": "pt-mybjbocq-m837d",
+        "title": "San-Chianski Bergkette",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/GRfqgPt.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -77.13,
+          177.93
+        ],
+        "imageUrl": "https://i.imgur.com/GRfqgPt.png"
+      },
+      {
+        "id": "pt-mybjcq8s-ckh1l",
+        "title": "Wohnwagen zwischen Harmony und Lost Bar",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/0wFrSU2.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -112.72,
+          150.14
+        ],
+        "imageUrl": "https://i.imgur.com/0wFrSU2.png"
+      },
+      {
+        "id": "pt-mybjeddr-0ox83",
+        "title": "Route 68 Südtor",
+        "category": "business",
+        "description": "An der Bushaltestelle, Route 68 Garagen-Parkplatz",
+        "images": [
+          "https://i.imgur.com/AULu4ms.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -117.79,
+          93.97
+        ],
+        "imageUrl": "https://i.imgur.com/AULu4ms.png"
+      },
+      {
+        "id": "pt-mybjg41p-q255g",
+        "title": "Harmony Kirche",
+        "category": "business",
+        "description": "auf dem Parkplatz hinter der Kirche",
+        "images": [
+          "https://i.imgur.com/sEv5KqT.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -116.03,
+          110.71
+        ],
+        "imageUrl": "https://i.imgur.com/sEv5KqT.png"
+      },
+      {
+        "id": "pt-mybjh40t-ts6jk",
+        "title": "Harmony Radio",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/WJHPyHW.jpeg"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -120.39,
+          132.47
+        ],
+        "imageUrl": "https://i.imgur.com/WJHPyHW.jpeg"
+      },
+      {
+        "id": "pt-mybjhu71-dhns2",
+        "title": "Harmony Route 68",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/IuuFXPI.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -116.36,
+          129.13
+        ],
+        "imageUrl": "https://i.imgur.com/IuuFXPI.png"
+      },
+      {
+        "id": "pt-mybjlkd8-u6qu0",
+        "title": "Nähe Hotel Morningwood",
+        "category": "business",
+        "description": "Im Parkhaus, kauf ein jeder Etage stehen",
+        "images": [
+          "https://i.imgur.com/xJX5vAu.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -176.61,
+          90.67
+        ],
+        "imageUrl": "https://i.imgur.com/xJX5vAu.png"
+      },
+      {
+        "id": "pt-mybjmpl0-0evjp",
+        "title": "Hawick Motel",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/5BPb1j7.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -176.05,
+          124.26
+        ],
+        "imageUrl": "https://i.imgur.com/5BPb1j7.png"
+      },
+      {
+        "id": "pt-mybjo9l7-qz63q",
+        "title": "Grapeseed nördliche Scheune",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/yDNi5bm.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -66.16,
+          157.91
+        ],
+        "imageUrl": "https://i.imgur.com/yDNi5bm.png"
+      },
+      {
+        "id": "pt-mybjp2re-v6jc3",
+        "title": "Grapessed Orangenfeld",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/HUXom7X.jpeg"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -82.95,
+          173.23
+        ],
+        "imageUrl": "https://i.imgur.com/HUXom7X.jpeg"
+      },
+      {
+        "id": "pt-mybjq0jn-ud8h2",
+        "title": "Grapeseed Wasserturm",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/xhh38lU.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -73.34,
+          152.67
+        ],
+        "imageUrl": "https://i.imgur.com/xhh38lU.png"
+      },
+      {
+        "id": "pt-mybjqv74-84w8o",
+        "title": "Grapeseed mittlere Felder",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/RRdewCD.jpeg"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -69.96,
+          159.01
+        ],
+        "imageUrl": "https://i.imgur.com/RRdewCD.jpeg"
+      },
+      {
+        "id": "pt-mybjrx15-ndpnk",
+        "title": "Grapeseed Hühnchen Stall",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/SiybrF4.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -76.69,
+          170.44
+        ],
+        "imageUrl": "https://i.imgur.com/SiybrF4.png"
+      },
+      {
+        "id": "pt-mybjt9b0-5u7ml",
+        "title": "Vespucci-Kanäle Prosperity St. PD",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/zzWHlhp.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -190.3,
+          94.14
+        ],
+        "imageUrl": "https://i.imgur.com/zzWHlhp.png"
+      },
+      {
+        "id": "pt-mybju5zh-ga7no",
+        "title": "Vespucci-Kanäle Vespucci BLVD",
+        "category": "business",
+        "description": "unter der Brücke",
+        "images": [
+          "https://i.imgur.com/q4yXfOZ.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -192.73,
+          91.54
+        ],
+        "imageUrl": "https://i.imgur.com/q4yXfOZ.png"
+      },
+      {
+        "id": "pt-mybjvbey-w65f2",
+        "title": "Vespucci Kanäle Süd-Osten",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/g7ByV9Q.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -195.41,
+          99.66
+        ],
+        "imageUrl": "https://i.imgur.com/g7ByV9Q.png"
+      },
+      {
+        "id": "pt-mybjvzhb-a9196",
+        "title": "Del Perro Beach Pier",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/Ovj0avi.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -191.12,
+          84.77
+        ],
+        "imageUrl": "https://i.imgur.com/Ovj0avi.png"
+      },
+      {
+        "id": "pt-mybjxtdk-i2cjo",
+        "title": "Del Perro / Dep Perro FWY Parkhaus",
+        "category": "business",
+        "description": "",
+        "images": [],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -183.39,
+          87.42
+        ],
+        "imageUrl": ""
+      },
+      {
+        "id": "pt-mybjz53y-hl33t",
+        "title": "Stab City Mittig",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/O9Jw3CB.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -96.55,
+          118.64
+        ],
+        "imageUrl": "https://i.imgur.com/O9Jw3CB.png"
+      },
+      {
+        "id": "pt-mybk0bfk-pu35v",
+        "title": "Südlich Cypress Schmelze",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/2o2vz80.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -218.16,
+          139.43
+        ],
+        "imageUrl": "https://i.imgur.com/2o2vz80.png"
+      },
+      {
+        "id": "pt-mybk1ma2-acj4o",
+        "title": "Echorock Plaza",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/E0ULCJC.jpeg"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -177.05,
+          118.05
+        ],
+        "imageUrl": "https://i.imgur.com/E0ULCJC.jpeg"
+      },
+      {
+        "id": "pt-mybk35ix-yt9mq",
+        "title": "Redwood-Lights",
+        "category": "business",
+        "description": "gegenüber der Rennstrecke (Triaden Baustelle)",
+        "images": [
+          "https://i.imgur.com/FIGKXZQ.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -127.5,
+          135.1
+        ],
+        "imageUrl": "https://i.imgur.com/FIGKXZQ.png"
+      },
+      {
+        "id": "pt-mybk3y93-xvz1i",
+        "title": "Sandy Shores nähe See",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/Ha91IND.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -94.98,
+          148.66
+        ],
+        "imageUrl": "https://i.imgur.com/Ha91IND.png"
+      },
+      {
+        "id": "pt-mybk4r9d-zu0uu",
+        "title": "Sandy Shores Nord West",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/5uHqS5N.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -98.38,
+          143.19
+        ],
+        "imageUrl": "https://i.imgur.com/5uHqS5N.png"
+      },
+      {
+        "id": "pt-mybk5jml-s54v8",
+        "title": "Sandy Shores  Mitte",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/1B9V4oR.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -94.79,
+          158.23
+        ],
+        "imageUrl": "https://i.imgur.com/1B9V4oR.png"
+      },
+      {
+        "id": "pt-mybk736g-ee1jh",
+        "title": "Westlich Fort Zancudo",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/62iM2lC.jpeg"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -102.64,
+          55.44
+        ],
+        "imageUrl": "https://i.imgur.com/62iM2lC.jpeg"
+      },
+      {
+        "id": "pt-mybk7w91-280xc",
+        "title": "Weinberge",
+        "category": "business",
+        "description": "",
+        "images": [
+          "https://i.imgur.com/Thrkxqh.png"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -130.52,
+          77.72
+        ],
+        "imageUrl": "https://i.imgur.com/Thrkxqh.png"
+      },
+      {
+        "id": "pt-mybkm26d-zdieq",
+        "title": "Schrott sammeln",
+        "category": "raw",
+        "description": "gibt mehrere Stellen, markieten sind die Besten",
+        "images": [
+          "https://i.imgur.com/DUftqc8.jpeg"
+        ],
+        "inventory": [],
+        "hidden": false,
+        "coords": [
+          -107.83,
+          167.22
+        ],
+        "imageUrl": "https://i.imgur.com/DUftqc8.jpeg"
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-quartz-lkw",
+        "name": "Quartz - LKW",
+        "category": "vehicle",
+        "description": "Transportroute für Quartz-Rohmaterial zum Verarbeiter.",
+        "color": "#f97316",
+        "dashArray": null,
+        "points": [
+          [
+            -113.07,
+            173.48
+          ],
+          [
+            -112.67,
+            173.3
+          ],
+          [
+            -112.76,
+            172.77
+          ],
+          [
+            -112.98,
+            172.39
+          ],
+          [
+            -113.09,
+            171.89
+          ],
+          [
+            -113.18,
+            171.47
+          ],
+          [
+            -113.17,
+            171.3
+          ],
+          [
+            -112.84,
+            171.46
+          ],
+          [
+            -112.44,
+            171.77
+          ],
+          [
+            -112.09,
+            172.16
+          ],
+          [
+            -111.97,
+            172.69
+          ],
+          [
+            -112.09,
+            173.37
+          ],
+          [
+            -112.22,
+            173.79
+          ],
+          [
+            -112.43,
+            174.19
+          ],
+          [
+            -112.72,
+            174.53
+          ],
+          [
+            -113.05,
+            174.75
+          ],
+          [
+            -113.36,
+            175.01
+          ],
+          [
+            -113.72,
+            175.2
+          ],
+          [
+            -114.1,
+            175.3
+          ],
+          [
+            -114.49,
+            175.2
+          ],
+          [
+            -114.82,
+            175.06
+          ],
+          [
+            -115.13,
+            174.91
+          ],
+          [
+            -115.41,
+            174.54
+          ],
+          [
+            -115.67,
+            174.13
+          ],
+          [
+            -115.95,
+            173.67
+          ],
+          [
+            -116.23,
+            173.41
+          ],
+          [
+            -116.59,
+            173.16
+          ],
+          [
+            -116.68,
+            172.86
+          ],
+          [
+            -116.66,
+            172.38
+          ],
+          [
+            -116.49,
+            171.71
+          ],
+          [
+            -116.47,
+            171.34
+          ],
+          [
+            -116.63,
+            170.86
+          ],
+          [
+            -116.81,
+            170.35
+          ],
+          [
+            -117.02,
+            170.1
+          ],
+          [
+            -117.24,
+            169.84
+          ],
+          [
+            -117.6,
+            169.89
+          ],
+          [
+            -118.3,
+            170.17
+          ],
+          [
+            -119.6,
+            170.59
+          ],
+          [
+            -120.59,
+            170.86
+          ],
+          [
+            -121.64,
+            171
+          ],
+          [
+            -122.83,
+            170.96
+          ],
+          [
+            -124.5,
+            170.66
+          ],
+          [
+            -125.91,
+            170.32
+          ],
+          [
+            -127.05,
+            170.02
+          ],
+          [
+            -128.27,
+            169.73
+          ],
+          [
+            -129.28,
+            169.65
+          ],
+          [
+            -130.67,
+            169.58
+          ],
+          [
+            -133.26,
+            169.54
+          ],
+          [
+            -137.16,
+            169.58
+          ],
+          [
+            -139.84,
+            169.65
+          ],
+          [
+            -141.42,
+            169.62
+          ],
+          [
+            -142.4,
+            169.5
+          ],
+          [
+            -143.63,
+            169.26
+          ],
+          [
+            -144.41,
+            169.01
+          ],
+          [
+            -145.36,
+            168.59
+          ],
+          [
+            -146.16,
+            168.06
+          ],
+          [
+            -147.02,
+            167.4
+          ],
+          [
+            -147.79,
+            166.67
+          ],
+          [
+            -148.34,
+            166.03
+          ],
+          [
+            -148.89,
+            165.37
+          ],
+          [
+            -149.31,
+            165.21
+          ],
+          [
+            -149.68,
+            165.14
+          ],
+          [
+            -150.14,
+            165.11
+          ],
+          [
+            -150.5,
+            165.14
+          ],
+          [
+            -150.98,
+            165.47
+          ],
+          [
+            -151.52,
+            165.95
+          ],
+          [
+            -151.98,
+            166.46
+          ],
+          [
+            -152.23,
+            166.72
+          ],
+          [
+            -153.02,
+            167.28
+          ],
+          [
+            -153.73,
+            167.7
+          ],
+          [
+            -154.52,
+            168.08
+          ],
+          [
+            -155.38,
+            168.31
+          ],
+          [
+            -156.54,
+            168.57
+          ],
+          [
+            -157.62,
+            168.76
+          ],
+          [
+            -158.87,
+            168.98
+          ],
+          [
+            -160.6,
+            169.25
+          ],
+          [
+            -161.73,
+            169.37
+          ],
+          [
+            -162.88,
+            169.42
+          ],
+          [
+            -164.14,
+            169.41
+          ],
+          [
+            -165.28,
+            169.41
+          ],
+          [
+            -166.58,
+            169.39
+          ],
+          [
+            -167.55,
+            169.34
+          ],
+          [
+            -168.8,
+            169.21
+          ],
+          [
+            -170.25,
+            169
+          ],
+          [
+            -171.66,
+            168.75
+          ],
+          [
+            -172.88,
+            168.48
+          ],
+          [
+            -174.19,
+            168.14
+          ],
+          [
+            -175.22,
+            167.81
+          ],
+          [
+            -176.07,
+            167.47
+          ],
+          [
+            -176.88,
+            167.09
+          ],
+          [
+            -177.73,
+            166.41
+          ],
+          [
+            -178.51,
+            165.7
+          ],
+          [
+            -179.23,
+            165.23
+          ],
+          [
+            -179.65,
+            165.03
+          ],
+          [
+            -179.94,
+            164.96
+          ],
+          [
+            -180.25,
+            164.93
+          ],
+          [
+            -180.5,
+            165.05
+          ],
+          [
+            -180.9,
+            165.27
+          ],
+          [
+            -181.14,
+            165.59
+          ],
+          [
+            -181.58,
+            166.12
+          ],
+          [
+            -181.98,
+            166.61
+          ],
+          [
+            -182.59,
+            167.39
+          ],
+          [
+            -183.27,
+            168.16
+          ],
+          [
+            -183.52,
+            168.43
+          ],
+          [
+            -183.94,
+            168.91
+          ],
+          [
+            -184.38,
+            169.27
+          ],
+          [
+            -184.8,
+            169.52
+          ],
+          [
+            -185.21,
+            169.56
+          ],
+          [
+            -185.68,
+            169.42
+          ],
+          [
+            -186.02,
+            169.18
+          ],
+          [
+            -186.33,
+            168.82
+          ],
+          [
+            -186.6,
+            168.29
+          ],
+          [
+            -186.74,
+            167.8
+          ],
+          [
+            -186.79,
+            167.22
+          ],
+          [
+            -186.8,
+            166.77
+          ],
+          [
+            -186.81,
+            166.16
+          ],
+          [
+            -186.86,
+            165.68
+          ],
+          [
+            -186.96,
+            165.23
+          ],
+          [
+            -187.1,
+            164.81
+          ],
+          [
+            -187.24,
+            164.45
+          ],
+          [
+            -187.41,
+            164.03
+          ],
+          [
+            -187.8,
+            163.3
+          ],
+          [
+            -188.02,
+            162.97
+          ],
+          [
+            -188.34,
+            162.66
+          ],
+          [
+            -188.72,
+            162.33
+          ],
+          [
+            -189.13,
+            162.04
+          ],
+          [
+            -189.74,
+            161.55
+          ],
+          [
+            -190.12,
+            161.2
+          ],
+          [
+            -190.48,
+            160.63
+          ],
+          [
+            -190.71,
+            160.14
+          ],
+          [
+            -190.86,
+            159.72
+          ],
+          [
+            -191,
+            159.27
+          ],
+          [
+            -191.2,
+            158.73
+          ],
+          [
+            -191.29,
+            158.43
+          ],
+          [
+            -191.46,
+            158.11
+          ],
+          [
+            -191.66,
+            157.79
+          ],
+          [
+            -191.91,
+            157.48
+          ],
+          [
+            -192.16,
+            157.41
+          ],
+          [
+            -192.55,
+            157.21
+          ],
+          [
+            -192.83,
+            157.11
+          ],
+          [
+            -193.13,
+            156.87
+          ],
+          [
+            -193.38,
+            156.64
+          ],
+          [
+            -193.74,
+            156.43
+          ],
+          [
+            -194.21,
+            156.25
+          ],
+          [
+            -194.99,
+            156.16
+          ],
+          [
+            -195.43,
+            156.14
+          ],
+          [
+            -196.02,
+            156.03
+          ],
+          [
+            -196.81,
+            155.77
+          ],
+          [
+            -197.45,
+            155.45
+          ],
+          [
+            -198.24,
+            155.08
+          ],
+          [
+            -198.71,
+            154.9
+          ],
+          [
+            -199.76,
+            154.88
+          ],
+          [
+            -200.34,
+            154.73
+          ],
+          [
+            -200.91,
+            154.43
+          ],
+          [
+            -201.29,
+            153.93
+          ],
+          [
+            -201.84,
+            153.41
+          ],
+          [
+            -202.24,
+            153.36
+          ],
+          [
+            -202.52,
+            153.49
+          ],
+          [
+            -202.74,
+            153.73
+          ],
+          [
+            -203.05,
+            153.91
+          ],
+          [
+            -203.37,
+            154.02
+          ],
+          [
+            -203.73,
+            154.01
+          ],
+          [
+            -203.99,
+            153.92
+          ],
+          [
+            -204.27,
+            153.83
+          ],
+          [
+            -204.62,
+            153.68
+          ],
+          [
+            -204.84,
+            153.5
+          ],
+          [
+            -205.07,
+            153.16
+          ],
+          [
+            -205.09,
+            152.75
+          ]
+        ],
+        "hidden": false
+      },
+      {
+        "id": "rt-schrott-lkw",
+        "name": "Schrott - LKW",
+        "category": "vehicle",
+        "description": "Transportroute für Schrott zum Verarbeiter.",
+        "color": "#808080",
+        "dashArray": null,
+        "points": [
+          [
+            -107.83,
+            167.23
+          ],
+          [
+            -108.48,
+            166.84
+          ],
+          [
+            -108.5,
+            166.56
+          ],
+          [
+            -108.22,
+            166.16
+          ],
+          [
+            -107.98,
+            165.47
+          ],
+          [
+            -107.97,
+            164.94
+          ],
+          [
+            -107.92,
+            164.36
+          ],
+          [
+            -108.02,
+            164.25
+          ],
+          [
+            -108.3,
+            164.38
+          ],
+          [
+            -108.69,
+            164.55
+          ],
+          [
+            -109.08,
+            164.63
+          ],
+          [
+            -109.59,
+            164.73
+          ],
+          [
+            -110.11,
+            164.66
+          ],
+          [
+            -110.47,
+            164.53
+          ],
+          [
+            -110.81,
+            164.41
+          ],
+          [
+            -111.03,
+            164.89
+          ],
+          [
+            -111.19,
+            165.35
+          ],
+          [
+            -111.81,
+            166.3
+          ],
+          [
+            -113.95,
+            164.31
+          ],
+          [
+            -115.68,
+            162.68
+          ],
+          [
+            -117.87,
+            160.16
+          ],
+          [
+            -120.3,
+            157.95
+          ],
+          [
+            -122.04,
+            156.69
+          ],
+          [
+            -123.63,
+            155.81
+          ],
+          [
+            -125.07,
+            155.25
+          ],
+          [
+            -126.95,
+            154.77
+          ],
+          [
+            -128.98,
+            154.7
+          ],
+          [
+            -131.52,
+            155.17
+          ],
+          [
+            -135.08,
+            156.4
+          ],
+          [
+            -138.26,
+            157.68
+          ],
+          [
+            -140.61,
+            158.8
+          ],
+          [
+            -143.38,
+            160.16
+          ],
+          [
+            -146.45,
+            162.27
+          ],
+          [
+            -148.94,
+            164.41
+          ],
+          [
+            -150.63,
+            165.77
+          ],
+          [
+            -153.09,
+            167.59
+          ],
+          [
+            -154.52,
+            168.08
+          ],
+          [
+            -155.38,
+            168.31
+          ],
+          [
+            -156.54,
+            168.57
+          ],
+          [
+            -157.62,
+            168.76
+          ],
+          [
+            -158.87,
+            168.98
+          ],
+          [
+            -160.6,
+            169.25
+          ],
+          [
+            -161.73,
+            169.37
+          ],
+          [
+            -162.88,
+            169.42
+          ],
+          [
+            -164.14,
+            169.41
+          ],
+          [
+            -165.28,
+            169.41
+          ],
+          [
+            -166.58,
+            169.39
+          ],
+          [
+            -167.55,
+            169.34
+          ],
+          [
+            -168.8,
+            169.21
+          ],
+          [
+            -170.25,
+            169
+          ],
+          [
+            -171.66,
+            168.75
+          ],
+          [
+            -172.88,
+            168.48
+          ],
+          [
+            -174.19,
+            168.14
+          ],
+          [
+            -175.22,
+            167.81
+          ],
+          [
+            -176.07,
+            167.47
+          ],
+          [
+            -176.88,
+            167.09
+          ],
+          [
+            -177.73,
+            166.41
+          ],
+          [
+            -178.51,
+            165.7
+          ],
+          [
+            -179.23,
+            165.23
+          ],
+          [
+            -179.65,
+            165.03
+          ],
+          [
+            -179.94,
+            164.96
+          ],
+          [
+            -180.25,
+            164.93
+          ],
+          [
+            -180.5,
+            165.05
+          ],
+          [
+            -180.9,
+            165.27
+          ],
+          [
+            -181.14,
+            165.59
+          ],
+          [
+            -181.58,
+            166.12
+          ],
+          [
+            -181.98,
+            166.61
+          ],
+          [
+            -182.59,
+            167.39
+          ],
+          [
+            -183.27,
+            168.16
+          ],
+          [
+            -183.52,
+            168.43
+          ],
+          [
+            -183.94,
+            168.91
+          ],
+          [
+            -184.38,
+            169.27
+          ],
+          [
+            -184.8,
+            169.52
+          ],
+          [
+            -185.21,
+            169.56
+          ],
+          [
+            -185.68,
+            169.42
+          ],
+          [
+            -186.02,
+            169.18
+          ],
+          [
+            -186.33,
+            168.82
+          ],
+          [
+            -186.6,
+            168.29
+          ],
+          [
+            -186.74,
+            167.8
+          ],
+          [
+            -186.79,
+            167.22
+          ],
+          [
+            -186.8,
+            166.77
+          ],
+          [
+            -186.81,
+            166.16
+          ],
+          [
+            -186.86,
+            165.68
+          ],
+          [
+            -186.96,
+            165.23
+          ],
+          [
+            -187.1,
+            164.81
+          ],
+          [
+            -187.24,
+            164.45
+          ],
+          [
+            -187.41,
+            164.03
+          ],
+          [
+            -187.8,
+            163.3
+          ],
+          [
+            -188.02,
+            162.97
+          ],
+          [
+            -188.34,
+            162.66
+          ],
+          [
+            -188.72,
+            162.33
+          ],
+          [
+            -189.13,
+            162.04
+          ],
+          [
+            -189.74,
+            161.55
+          ],
+          [
+            -190.12,
+            161.2
+          ],
+          [
+            -190.48,
+            160.63
+          ],
+          [
+            -190.71,
+            160.14
+          ],
+          [
+            -190.86,
+            159.72
+          ],
+          [
+            -191,
+            159.27
+          ],
+          [
+            -191.2,
+            158.73
+          ],
+          [
+            -191.29,
+            158.43
+          ],
+          [
+            -191.46,
+            158.11
+          ],
+          [
+            -191.66,
+            157.79
+          ],
+          [
+            -191.91,
+            157.48
+          ],
+          [
+            -192.16,
+            157.41
+          ],
+          [
+            -192.55,
+            157.21
+          ],
+          [
+            -192.83,
+            157.11
+          ],
+          [
+            -193.13,
+            156.87
+          ],
+          [
+            -193.38,
+            156.64
+          ],
+          [
+            -193.74,
+            156.43
+          ],
+          [
+            -194.21,
+            156.25
+          ],
+          [
+            -194.99,
+            156.16
+          ],
+          [
+            -195.43,
+            156.14
+          ],
+          [
+            -196.02,
+            156.03
+          ],
+          [
+            -196.81,
+            155.77
+          ],
+          [
+            -197.45,
+            155.45
+          ],
+          [
+            -198.24,
+            155.08
+          ],
+          [
+            -198.71,
+            154.9
+          ],
+          [
+            -199.76,
+            154.88
+          ],
+          [
+            -200.34,
+            154.73
+          ],
+          [
+            -200.91,
+            154.43
+          ],
+          [
+            -201.29,
+            153.93
+          ],
+          [
+            -201.5,
+            153.43
+          ],
+          [
+            -201.95,
+            152.8
+          ],
+          [
+            -202.79,
+            152.3
+          ],
+          [
+            -203.58,
+            151.99
+          ],
+          [
+            -204.27,
+            151.76
+          ],
+          [
+            -204.68,
+            151.97
+          ],
+          [
+            -204.87,
+            152.38
+          ]
+        ],
+        "hidden": false
+      }
+    ]
+  }
+  </script>
+
+  <div class="info-bar" id="info-bar">
+    Mausrad: Zoomen | ←/→: Bilder wechseln |
+  </div>
+
+  <div class="editor-toolbar">
+    <select id="marker-category" title="Vorauswahl für Rechtsklick"></select>
+    <div class="toolbar-sep"></div>
+    <button id="btn-draw-route" type="button">Route zeichnen</button>
+    <select id="route-category" title="Routen-Kategorie">
+      <option value="vehicle">PKW / LKW</option>
+      <option value="heli">Heli</option>
+    </select>
+    <select id="route-color" title="Routenfarbe">
+      <option value="#f97316">Orange</option>
+      <option value="#38bdf8">Sky / Heli</option>
+      <option value="#22d3ee">Cyan</option>
+      <option value="#a3e635">Lime</option>
+      <option value="#f43f5e">Rot</option>
+      <option value="#c084fc">Lila</option>
+    </select>
+    <select id="route-style" title="Linienstil">
+      <option value="solid">Durchgezogen</option>
+      <option value="dashed">Gestrichelt</option>
+    </select>
+    <button id="btn-undo-point" type="button" disabled>Punkt zurück</button>
+    <button id="btn-finish-route" type="button" disabled>Route speichern</button>
+    <button id="btn-cancel-route" type="button" disabled>Abbrechen</button>
+    <div class="toolbar-sep"></div>
+    <button id="btn-export-json" type="button">JSON exportieren</button>
+    <label class="btn-file" for="input-import-json">JSON laden</label>
+    <input id="input-import-json" type="file" accept=".json,application/json" />
+    <label style="font-size:11px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+      <input id="chk-merge-import" type="checkbox" checked /> Zusammenführen
+    </label>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map', {
+      crs: L.CRS.Simple, minZoom: 1, maxZoom: 8, zoom: 2, center: [-128, 128],
+      zoomSnap: 0.5, zoomDelta: 0.5, doubleClickZoom: false
+    });
+
+    const tileOptions = {
+      minZoom: 0, maxZoom: 8, maxNativeZoom: 5, noWrap: true,
+      keepBuffer: 6, updateWhenZooming: false, attribution: 'GTA V Map Tiles'
+    };
+    const baseMaps = {
+      atlas:     L.tileLayer('https://gtamap.xyz/mapStyles/styleAtlas/{z}/{x}/{y}.jpg', tileOptions),
+      satellite: L.tileLayer('https://gtamap.xyz/mapStyles/styleSatelite/{z}/{x}/{y}.jpg', tileOptions),
+      grid:      L.tileLayer('https://gtamap.xyz/mapStyles/styleGrid/{z}/{x}/{y}.jpg', tileOptions)
+    };
+    let activeBaseMap = baseMaps.atlas.addTo(map);
+
+    const CATEGORY_META = {
+      raw:       { label: 'Rohmaterialien', color: '#d97706', svg: `<svg viewBox="0 0 24 24"><path d="M6 3 2 9l10 12L22 9l-4-6H6zm2.2 2h7.6l2.4 3.6L12 17.4 5.8 8.6 8.2 5z"/></svg>`, defaultInventory: ['Spitzhacke x1', 'Schutzmaske x1'] },
+      processor: { label: 'Verarbeiter',    color: '#7c3aed', svg: `<svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.37 1.03.7 1.62.94l.36 2.54c.05.24.26.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 15.6 12 3.6 3.6 0 0 1 12 15.6z"/></svg>`, defaultInventory: ['LKW-Zugangskarte', 'Werkzeugsatz'] },
+      business:  { label: 'Business (Auto)',  color: '#0d9488', svg: `<svg viewBox="0 0 24 24"><path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 10l1.5-4.5h11L19 10H5z"/></svg>`, defaultInventory: ['Fahrzeugschlüssel', 'Ersatzkanister'] },
+      orga:      { label: 'Orga',             color: '#be185d', svg: `<svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>`, defaultInventory: ['Funkgerät', 'Verbandskasten'] },
+      garage:    { label: 'Garagen',          color: '#2563eb', svg: `<svg viewBox="0 0 24 24"><path d="M12 3 2 10h3v10h2v-7h10v7h2V10h3L12 3zm-3 12h6v2H9v-2z"/></svg>`, defaultInventory: ['Reparaturkit x2', 'Benzinkanister x1'] },
+      shop:      { label: 'Shops',            color: '#16a34a', svg: `<svg viewBox="0 0 24 24"><path d="M7 18c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM7.2 14h9.9c.8 0 1.5-.4 1.8-1.1L22 6H6.2L5.3 4H2v2h2l3.6 7.6-1.4 2.4c-.2.3-.2.7-.2 1 0 1.1.9 2 2 2h12v-2H8.4l1.1-2z"/></svg>`, defaultInventory: ['Proviant'] },
+      hq:        { label: 'HQ / Stützpunkte', color: '#dc2626', svg: `<svg viewBox="0 0 24 24"><path d="M12 2 4 5v6.1c0 5 3.4 9.7 8 10.9 4.6-1.2 8-5.9 8-10.9V5l-8-3zm0 10.5h5v1.5h-5V19h-1.5v-5H7v-1.5h3.5V8H12v4.5z"/></svg>`, defaultInventory: ['Einsatzplan', 'Medkit'] },
+      custom:    { label: 'Eigene Marker',    color: '#eab308', svg: `<svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.3 7 13 7 13s7-7.7 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>`, defaultInventory: [] }
+    };
+
+    const selMarkerCategory = document.getElementById('marker-category');
+    const modalCategory = document.getElementById('modal-category');
+    const legendPointsEl = document.getElementById('legend-points');
+    Object.entries(CATEGORY_META).forEach(([key, meta]) => {
+      selMarkerCategory.add(new Option(meta.label, key));
+      modalCategory.add(new Option(meta.label, key));
+      const lbl = document.createElement('label');
+      lbl.className = 'menu-item';
+      lbl.innerHTML = `<input type="checkbox" data-layer="${key}" checked /><span class="legend-badge" style="background:${meta.color};">${meta.svg}</span><span>${meta.label}</span>`;
+      legendPointsEl.appendChild(lbl);
+    });
+
+    function createPinIcon(type) {
+      const meta = CATEGORY_META[type] || CATEGORY_META.custom;
+      return L.divIcon({
+        className: '',
+        html: `<div class="gta-pin pin-${type}">${meta.svg}</div>`,
+        iconSize: [32, 32], iconAnchor: [16, 32], popupAnchor: [0, -30]
+      });
+    }
+
+    function makeId(prefix) {
+      return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function parseImageList(input) {
+      if (Array.isArray(input)) return input.map((u) => String(u || '').trim()).filter(Boolean);
+      return String(input || '').split(/[\n,]+/).map((u) => u.trim()).filter(Boolean);
+    }
+
+    function normalizePoint(pt) {
+      const images = parseImageList(pt.images ?? pt.imageUrl ?? []);
+      return {
+        ...pt,
+        id: pt.id || makeId('pt'),
+        description: pt.description || '',
+        images,
+        imageUrl: images[0] || '',
+        activeImageIndex: 0,
+        inventory: Array.isArray(pt.inventory) ? pt.inventory : [],
+        hidden: Boolean(pt.hidden)
+      };
+    }
+
+    const initialDataEl = document.getElementById('initial-map-data');
+    let initialData = {};
+    try { initialData = initialDataEl ? JSON.parse(initialDataEl.textContent) : {}; } catch (err) { console.error(err); }
+
+    let currentPoints = (Array.isArray(initialData.points) ? initialData.points : []).map(normalizePoint);
+    let currentRoutes = (Array.isArray(initialData.routes) ? initialData.routes : []).map((rt) => ({
+      ...rt,
+      id: rt.id || makeId('rt'),
+      description: rt.description || '',
+      hidden: Boolean(rt.hidden)
+    }));
+
+    const groups = {
+      raw: L.layerGroup(), processor: L.layerGroup(), business: L.layerGroup(), orga: L.layerGroup(),
+      garage: L.layerGroup(), shop: L.layerGroup(), hq: L.layerGroup(), custom: L.layerGroup(),
+      route_vehicle: L.layerGroup(), route_heli: L.layerGroup()
+    };
+    Object.values(groups).forEach((g) => g.addTo(map));
+
+    const sideMenu = document.getElementById('side-menu');
+    const menuArrow = document.getElementById('menu-arrow');
+    document.getElementById('btn-toggle-menu').addEventListener('click', () => {
+      const collapsed = sideMenu.classList.toggle('collapsed');
+      menuArrow.textContent = collapsed ? '▸' : '▾';
+    });
+
+    document.querySelectorAll('input[name="basemap"]').forEach((radio) => {
+      radio.addEventListener('change', (e) => {
+        const nextLayer = baseMaps[e.target.value];
+        if (!nextLayer || nextLayer === activeBaseMap) return;
+        map.removeLayer(activeBaseMap);
+        nextLayer.addTo(map);
+        activeBaseMap = nextLayer;
+      });
+    });
+
+    document.querySelectorAll('input[data-layer]').forEach((chk) => {
+      chk.addEventListener('change', (e) => {
+        const g = groups[e.target.dataset.layer];
+        if (!g) return;
+        e.target.checked ? g.addTo(map) : map.removeLayer(g);
+      });
+    });
+
+    const ResetControl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd: function () {
+        const btn = L.DomUtil.create('button', '');
+        btn.innerHTML = '⌂';
+        btn.title = 'Ansicht zurücksetzen';
+        btn.style.cssText = 'width:34px;height:34px;font-size:18px;background:#fff;border:2px solid rgba(0,0,0,0.2);border-radius:4px;cursor:pointer;display:flex;align-items:center;justify-content:center;';
+        L.DomEvent.disableClickPropagation(btn);
+        btn.onclick = () => map.setView([-128, 128], 2);
+        return btn;
+      }
+    });
+    map.addControl(new ResetControl());
+
+    const lightbox = document.getElementById('lightbox');
+    const lightboxImg = document.getElementById('lightbox-img');
+    const lightboxCaption = document.getElementById('lightbox-caption');
+    const lightboxPrev = document.getElementById('lightbox-prev');
+    const lightboxNext = document.getElementById('lightbox-next');
+
+    let lightboxState = { pointId: null, images: [], index: 0 };
+    let activePopupPointId = null;
+    const markerByPointId = new Map();
+
+    function renderLightbox() {
+      const imgs = lightboxState.images;
+      if (!imgs.length) return;
+      const idx = ((lightboxState.index % imgs.length) + imgs.length) % imgs.length;
+      lightboxState.index = idx;
+      lightboxImg.src = imgs[idx];
+      lightboxCaption.textContent = `Bild ${idx + 1} von ${imgs.length} (← / → blättern, Esc schließen)`;
+      const multi = imgs.length > 1;
+      lightboxPrev.style.visibility = multi ? 'visible' : 'hidden';
+      lightboxNext.style.visibility = multi ? 'visible' : 'hidden';
+    }
+
+    function openLightboxForPoint(pointId, startIndex = 0) {
+      const pt = currentPoints.find((p) => p.id === pointId);
+      if (!pt || !pt.images.length) return;
+      lightboxState = { pointId, images: pt.images, index: startIndex };
+      renderLightbox();
+      lightbox.classList.add('open');
+    }
+
+    function closeLightbox() {
+      lightbox.classList.remove('open');
+      lightboxImg.src = '';
+      lightboxState = { pointId: null, images: [], index: 0 };
+    }
+
+    lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeLightbox(); });
+    lightboxPrev.addEventListener('click', (e) => { e.stopPropagation(); stepPointImage(lightboxState.pointId, -1); });
+    lightboxNext.addEventListener('click', (e) => { e.stopPropagation(); stepPointImage(lightboxState.pointId, 1); });
+
+    document.addEventListener('click', (e) => {
+      const img = e.target.closest('img.popup-img');
+      if (!img) return;
+      openLightboxForPoint(img.dataset.pointId, Number(img.dataset.imgIndex || 0));
+    });
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function isSafeUrl(url) {
+      return /^https?:\/\//i.test(String(url || '').trim());
+    }
+    function normalizeRouteCategory(cat) {
+      return cat === 'heli' ? 'heli' : 'vehicle';
+    }
+    function hasInventory(pt) {
+      return Array.isArray(pt.inventory) && pt.inventory.length > 0;
+    }
+
+    function buildPointPopupHtml(pt) {
+      const cat = CATEGORY_META[pt.category] ? pt.category : 'custom';
+      const meta = CATEGORY_META[cat];
+      const invPresent = hasInventory(pt);
+
+      const invHtml = invPresent
+        ? `<div class="popup-inv"><strong>Inventar:</strong><ul>${pt.inventory.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul></div>`
+        : '';
+
+      let imgHtml = '';
+      const imgs = Array.isArray(pt.images) ? pt.images : [];
+      if (imgs.length > 0) {
+        const idx = ((pt.activeImageIndex || 0) % imgs.length + imgs.length) % imgs.length;
+        pt.activeImageIndex = idx;
+        const currentUrl = imgs[idx];
+        if (isSafeUrl(currentUrl)) {
+          const safeUrl = escapeHtml(currentUrl);
+          const navHtml = imgs.length > 1
+            ? `<div class="popup-gallery-nav">
+                 <button type="button" onmousedown="event.stopPropagation()" onclick="stepPointImage('${pt.id}', -1)">‹ Zurück</button>
+                 <span>Bild ${idx + 1} / ${imgs.length}</span>
+                 <button type="button" onmousedown="event.stopPropagation()" onclick="stepPointImage('${pt.id}', 1)">Weiter ›</button>
+               </div>`
+            : '';
+          imgHtml = `<div class="popup-img-wrap">
+            <img class="popup-img" src="${safeUrl}" data-point-id="${pt.id}" data-img-index="${idx}" alt="${escapeHtml(pt.title)}" referrerpolicy="no-referrer"
+                 onerror="this.dataset.failed='1';this.style.display='none';this.nextElementSibling.style.display='block';" />
+            <div class="popup-img-error" style="display:none;">Vorschau blockiert/fehlerhaft – <a href="${safeUrl}" target="_blank" rel="noopener noreferrer">im Tab öffnen</a></div>
+            ${navHtml}
+          </div>`;
+        } else {
+          imgHtml = `<div class="popup-img-wrap"><div class="popup-img-error">Ungültige URL (nur http/https).</div></div>`;
+        }
+      }
+
+      const invButtons = invPresent
+        ? `<button type="button" onclick="editPointInventoryById('${pt.id}')">Inventar</button>
+           <button type="button" onclick="applyDefaultInventoryById('${pt.id}')">Standard-Inv.</button>`
+        : '';
+
+      return `<b>${escapeHtml(pt.title)}</b><br><small>${escapeHtml(meta.label)} | [${pt.coords[0]}, ${pt.coords[1]}]</small>` +
+        (pt.description ? `<div class="popup-desc">${escapeHtml(pt.description)}</div>` : '') +
+        imgHtml + invHtml +
+        `<div class="popup-actions">
+          <button type="button" onclick="hidePointById('${pt.id}')">Ausblenden</button>
+          <button type="button" onclick="editPointImagesById('${pt.id}')">Bilder (${imgs.length})</button>
+          ${invButtons}
+        </div>`;
+    }
+
+    window.stepPointImage = function (pointId, delta) {
+      const pt = currentPoints.find((p) => p.id === pointId);
+      if (!pt || !pt.images.length) return;
+      pt.activeImageIndex = ((pt.activeImageIndex || 0) + delta + pt.images.length) % pt.images.length;
+      pt.imageUrl = pt.images[0] || '';
+
+      const marker = markerByPointId.get(pointId);
+      const popup = marker && marker.getPopup();
+      const nextHtml = buildPointPopupHtml(pt);
+      if (popup && popup.isOpen()) {
+        const el = popup.getElement();
+        const contentEl = el && el.querySelector('.leaflet-popup-content');
+        if (contentEl) {
+          contentEl.innerHTML = nextHtml;
+          popup.update();
+        } else {
+          marker.setPopupContent(nextHtml);
+        }
+      } else if (marker) {
+        marker.setPopupContent(nextHtml);
+      }
+
+      if (lightbox.classList.contains('open') && lightboxState.pointId === pointId) {
+        lightboxState.images = pt.images;
+        lightboxState.index = pt.activeImageIndex;
+        renderLightbox();
+      }
+    };
+
+    document.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (lightbox.classList.contains('open')) {
+        if (e.key === 'Escape') closeLightbox();
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); stepPointImage(lightboxState.pointId, -1); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); stepPointImage(lightboxState.pointId, 1); }
+        return;
+      }
+
+      if (activePopupPointId) {
+        const pt = currentPoints.find((p) => p.id === activePopupPointId);
+        if (pt && pt.images.length > 1) {
+          if (e.key === 'ArrowLeft') { e.preventDefault(); stepPointImage(pt.id, -1); }
+          else if (e.key === 'ArrowRight') { e.preventDefault(); stepPointImage(pt.id, 1); }
+        }
+      }
+    });
+
+    function renderHiddenPanel() {
+      const hiddenPoints = currentPoints.filter((p) => p.hidden);
+      const hiddenRoutes = currentRoutes.filter((r) => r.hidden);
+      document.getElementById('hidden-count').textContent = String(hiddenPoints.length + hiddenRoutes.length);
+      const listEl = document.getElementById('hidden-list');
+      listEl.innerHTML = '';
+
+      hiddenPoints.forEach((pt) => {
+        const row = document.createElement('div');
+        row.className = 'hidden-chip';
+        row.innerHTML = `<span>Punkt: ${escapeHtml(pt.title)}</span><button type="button">Ein</button>`;
+        row.querySelector('button').addEventListener('click', () => { pt.hidden = false; renderAll(); });
+        listEl.appendChild(row);
+      });
+      hiddenRoutes.forEach((rt) => {
+        const row = document.createElement('div');
+        row.className = 'hidden-chip';
+        row.innerHTML = `<span>Route: ${escapeHtml(rt.name)}</span><button type="button">Ein</button>`;
+        row.querySelector('button').addEventListener('click', () => { rt.hidden = false; renderAll(); });
+        listEl.appendChild(row);
+      });
+    }
+
+    document.getElementById('btn-show-all-hidden').addEventListener('click', () => {
+      currentPoints.forEach((p) => { p.hidden = false; });
+      currentRoutes.forEach((r) => { r.hidden = false; });
+      renderAll();
+    });
+
+    window.hidePointById = (id) => { const pt = currentPoints.find((p) => p.id === id); if (pt) { pt.hidden = true; map.closePopup(); renderAll(); } };
+    window.editPointImagesById = (id) => {
+      const pt = currentPoints.find((p) => p.id === id);
+      if (!pt) return;
+      const current = (pt.images || []).join('\n');
+      const raw = prompt('Bild-Links (mehrere zeilenweise oder per Komma, leer = entfernen):', current);
+      if (raw === null) return;
+      pt.images = parseImageList(raw);
+      pt.imageUrl = pt.images[0] || '';
+      pt.activeImageIndex = 0;
+      renderAll();
+    };
+    window.editPointInventoryById = (id) => { const pt = currentPoints.find((p) => p.id === id); if (!pt) return; const t = prompt('Inventar (Komma-getrennt, leer = leeren):', (pt.inventory || []).join(', ')); if (t !== null) { pt.inventory = t.split(',').map((s) => s.trim()).filter(Boolean); renderAll(); } };
+    window.applyDefaultInventoryById = (id) => { const pt = currentPoints.find((p) => p.id === id); if (!pt) return; pt.inventory = [...(CATEGORY_META[pt.category]?.defaultInventory || [])]; renderAll(); };
+    window.hideRouteById = (id) => { const rt = currentRoutes.find((r) => r.id === id); if (rt) { rt.hidden = true; map.closePopup(); renderAll(); } };
+    window.editRouteDescById = (id) => { const rt = currentRoutes.find((r) => r.id === id); if (!rt) return; const d = prompt('Beschreibung:', rt.description || ''); if (d !== null) { rt.description = d.trim(); renderAll(); } };
+    window.deleteRouteById = (id) => { currentRoutes = currentRoutes.filter((r) => r.id !== id); map.closePopup(); renderAll(); };
+
+    function renderAll() {
+      Object.values(groups).forEach((g) => g.clearLayers());
+      markerByPointId.clear();
+
+      currentPoints.forEach((pt) => {
+        if (pt.hidden) return;
+        const cat = CATEGORY_META[pt.category] ? pt.category : 'custom';
+        const marker = L.marker(pt.coords, { icon: createPinIcon(cat) }).bindPopup(buildPointPopupHtml(pt));
+        marker.on('popupopen', (e) => {
+          activePopupPointId = pt.id;
+          const el = e.popup.getElement();
+          if (el) L.DomEvent.disableClickPropagation(el);
+        });
+        marker.on('popupclose', () => { if (activePopupPointId === pt.id) activePopupPointId = null; });
+        markerByPointId.set(pt.id, marker);
+        groups[cat].addLayer(marker);
+      });
+
+      currentRoutes.forEach((route, idx) => {
+        if (route.hidden || !Array.isArray(route.points) || route.points.length < 2) return;
+        const routeCat = normalizeRouteCategory(route.category);
+        const groupKey = routeCat === 'heli' ? 'route_heli' : 'route_vehicle';
+        const color = route.color || (routeCat === 'heli' ? '#38bdf8' : '#f97316');
+        const dashArray = route.dashArray || (routeCat === 'heli' ? '10, 8' : undefined);
+        const labelCat = routeCat === 'heli' ? 'Heli' : 'PKW / LKW';
+        const routeName = route.name || `Route ${idx + 1}`;
+
+        const polyline = L.polyline(route.points, { color, weight: 5, opacity: 0.92, dashArray, lineJoin: 'round' }).bindPopup(
+          `<b>${escapeHtml(routeName)}</b><br><small>${labelCat} | Wegpunkte: ${route.points.length}</small>` +
+          (route.description ? `<div class="popup-desc">${escapeHtml(route.description)}</div>` : '') +
+          `<div class="popup-actions">
+            <button type="button" onclick="hideRouteById('${route.id}')">Ausblenden</button>
+            <button type="button" onclick="editRouteDescById('${route.id}')">Beschreibung</button>
+            <button type="button" onclick="deleteRouteById('${route.id}')">Löschen</button>
+          </div>`
+        );
+        groups[groupKey].addLayer(polyline);
+        L.circleMarker(route.points[0], { radius: 6, color: '#fff', fillColor: color, fillOpacity: 1 })
+          .bindTooltip(`${labelCat}: ${escapeHtml(routeName)}`).addTo(groups[groupKey]);
+      });
+
+      renderHiddenPanel();
+      renderSearchResults();
+    }
+
+    const searchInput = document.getElementById('search-input');
+    const searchResultsEl = document.getElementById('search-results');
+    function renderSearchResults() {
+      const q = searchInput.value.trim().toLowerCase();
+      searchResultsEl.innerHTML = '';
+      if (!q) { searchResultsEl.classList.remove('open'); return; }
+      const matches = [];
+      currentPoints.forEach((pt) => { if (`${pt.title} ${pt.description} ${(pt.inventory || []).join(' ')}`.toLowerCase().includes(q)) matches.push({ kind: 'Punkt', label: pt.title, coords: pt.coords, item: pt }); });
+      currentRoutes.forEach((rt) => { if (`${rt.name} ${rt.description}`.toLowerCase().includes(q)) matches.push({ kind: 'Route', label: rt.name, coords: rt.points?.[0], item: rt }); });
+      matches.slice(0, 12).forEach((m) => {
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'search-result-btn';
+        btn.innerHTML = `<span>${escapeHtml(m.label)}</span><small>${m.kind}</small>`;
+        btn.addEventListener('click', () => { m.item.hidden = false; renderAll(); if (Array.isArray(m.coords)) map.setView(m.coords, Math.max(map.getZoom(), 4)); });
+        searchResultsEl.appendChild(btn);
+      });
+      searchResultsEl.classList.add('open');
+    }
+    searchInput.addEventListener('input', renderSearchResults);
+    renderAll();
+
+    let isDrawing = false, draftCoords = [], draftLine = null, draftMarkers = [];
+    const btnDraw = document.getElementById('btn-draw-route');
+    const btnUndo = document.getElementById('btn-undo-point');
+    const btnFinish = document.getElementById('btn-finish-route');
+    const btnCancel = document.getElementById('btn-cancel-route');
+    const selRouteCategory = document.getElementById('route-category');
+    const selColor = document.getElementById('route-color');
+    const selStyle = document.getElementById('route-style');
+    const infoBar = document.getElementById('info-bar');
+    const mapEl = document.getElementById('map');
+
+    selRouteCategory.addEventListener('change', () => {
+      selColor.value = selRouteCategory.value === 'heli' ? '#38bdf8' : '#f97316';
+      selStyle.value = selRouteCategory.value === 'heli' ? 'dashed' : 'solid';
+      updateDraftVisuals();
+    });
+
+    function updateDraftVisuals() {
+      if (draftLine) { map.removeLayer(draftLine); draftLine = null; }
+      draftMarkers.forEach((m) => map.removeLayer(m)); draftMarkers = [];
+      if (draftCoords.length > 0) {
+        draftLine = L.polyline(draftCoords, { color: selColor.value, weight: 4, opacity: 0.85, dashArray: selStyle.value === 'dashed' ? '10, 8' : undefined }).addTo(map);
+        draftCoords.forEach((pt, i) => draftMarkers.push(L.circleMarker(pt, { radius: 5, color: '#fff', fillColor: i === 0 ? '#22c55e' : selColor.value, fillOpacity: 1 }).addTo(map)));
+      }
+      btnUndo.disabled = draftCoords.length === 0;
+      btnFinish.disabled = draftCoords.length < 2;
+      infoBar.textContent = isDrawing ? `Zeichenmodus: ${draftCoords.length} Wegpunkt(e) – Linksklick setzt Punkt, Doppelklick speichert` : 'Mausrad: Zoomen | ←/→: Bilder wechseln | Rechtsklick: Punkt anlegen';
+    }
+
+    function setDrawingMode(active) {
+      isDrawing = active; btnDraw.classList.toggle('active', active); mapEl.classList.toggle('drawing-mode', active);
+      btnCancel.disabled = !active; if (!active) draftCoords = []; updateDraftVisuals();
+    }
+    btnDraw.addEventListener('click', () => setDrawingMode(!isDrawing));
+    btnUndo.addEventListener('click', () => { draftCoords.pop(); updateDraftVisuals(); });
+    btnCancel.addEventListener('click', () => setDrawingMode(false));
+
+    function finishRoute() {
+      if (draftCoords.length < 2) return;
+      const category = normalizeRouteCategory(selRouteCategory.value);
+      const name = prompt('Name für die Route:', `${category === 'heli' ? 'Heli-Route' : 'PKW/LKW-Route'} ${currentRoutes.length + 1}`);
+      if (!name) return;
+      const description = prompt('Beschreibung für die Route (optional):', '') || '';
+      currentRoutes.push({
+        id: makeId('rt'), name: name.trim(), category, description: description.trim(),
+        color: selColor.value, dashArray: selStyle.value === 'dashed' ? '10, 8' : null, hidden: false,
+        points: draftCoords.map(([lat, lng]) => [Number(lat.toFixed(2)), Number(lng.toFixed(2))])
+      });
+      setDrawingMode(false); renderAll();
+    }
+    btnFinish.addEventListener('click', finishRoute);
+    map.on('click', (e) => { if (isDrawing) { draftCoords.push([Number(e.latlng.lat.toFixed(2)), Number(e.latlng.lng.toFixed(2))]); updateDraftVisuals(); } });
+    map.on('dblclick', (e) => { if (isDrawing && draftCoords.length >= 2) { L.DomEvent.stopPropagation(e); finishRoute(); } });
+
+    const pointModal = document.getElementById('point-modal');
+    const pointForm = document.getElementById('point-form');
+    let pendingCoords = null;
+
+    map.on('contextmenu', (e) => {
+      if (isDrawing) { draftCoords.pop(); updateDraftVisuals(); return; }
+      pendingCoords = [Number(e.latlng.lat.toFixed(2)), Number(e.latlng.lng.toFixed(2))];
+      modalCategory.value = selMarkerCategory.value;
+      document.getElementById('modal-title').value = '';
+      document.getElementById('modal-desc').value = '';
+      document.getElementById('modal-images').value = '';
+      document.getElementById('modal-inventory').value = '';
+      pointModal.classList.add('open');
+      document.getElementById('modal-title').focus();
+    });
+
+    document.getElementById('modal-cancel').addEventListener('click', () => { pointModal.classList.remove('open'); pendingCoords = null; });
+    pointForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!pendingCoords) return;
+      const invRaw = document.getElementById('modal-inventory').value.trim();
+      const images = parseImageList(document.getElementById('modal-images').value);
+      currentPoints.push(normalizePoint({
+        id: makeId('pt'),
+        title: document.getElementById('modal-title').value.trim() || 'Neuer Punkt',
+        category: CATEGORY_META[modalCategory.value] ? modalCategory.value : 'custom',
+        description: document.getElementById('modal-desc').value.trim(),
+        images,
+        inventory: invRaw ? invRaw.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        hidden: false,
+        coords: pendingCoords
+      }));
+      selMarkerCategory.value = modalCategory.value;
+      pointModal.classList.remove('open');
+      pendingCoords = null;
+      renderAll();
+    });
+
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      const exportPoints = currentPoints.map(({ activeImageIndex, ...rest }) => ({
+        ...rest,
+        images: rest.images || [],
+        imageUrl: (rest.images && rest.images[0]) || ''
+      }));
+      const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), points: exportPoints, routes: currentRoutes }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'gta5-karte-routen.json'; a.click(); URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('input-import-json').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        const merge = document.getElementById('chk-merge-import').checked;
+        const pts = (Array.isArray(data.points) ? data.points : []).map(normalizePoint);
+        const rts = (Array.isArray(data.routes) ? data.routes : []).map((rt) => ({
+          ...rt, id: rt.id || makeId('rt'), description: rt.description || '', hidden: Boolean(rt.hidden)
+        }));
+        currentPoints = merge ? currentPoints.concat(pts) : pts;
+        currentRoutes = merge ? currentRoutes.concat(rts) : rts;
+        renderAll();
+        alert(`Importiert: ${pts.length} Punkt(e), ${rts.length} Route(n).`);
+      } catch (err) { alert('Ungültige JSON-Datei: ' + err.message); }
+      finally { e.target.value = ''; }
+    });
+  </script>
+</body>
+</html>
